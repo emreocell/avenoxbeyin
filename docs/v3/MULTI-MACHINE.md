@@ -707,7 +707,9 @@ Replay kuralları:
 - `note_update` normal not yazıcısını kullanır; kaynağın tam SHA-256'sı tutmazsa orijinal
   değişmez ve özel olarak oluşturulan benzersiz bir `.sync-conflict-*.md` kopyası açılır
   (`sync` bunu uyarı olarak gösterir, indekslemez). Verilmeyen metadata korunur
-  (`visibility`, `project` dahil). Açık sır süzgeci hem güncellemeye hem kopyaya uygulanır.
+  (`visibility`, `project` dahil). Metadata veren bir güncelleme başlığı yeniden yazar; BOM ve CRLF
+  korunur. Başlıkta `#` yorumu varsa kayıt `failed` olur ve not değişmez: yorumları başlığın
+  altına taşıyın, `sync` çalıştırın ve güncellemeyi yeniden kuyruğa ekleyin. Açık sır süzgeci hem güncellemeye hem kopyaya uygulanır.
   Kopya, notun gizlilik alanlarını (`visibility: private`, `trust: untrusted`,
   `remote_allowed: false`, kısıtlayıcı `sensitivity`) taşır: kuyruk kaydı bunları kuyruğa
   alındığı anda saklar, not sonradan taşınsa ya da silinse de en kısıtlayıcı değer geçerlidir.

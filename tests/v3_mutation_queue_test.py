@@ -105,6 +105,30 @@ class MutationQueueTest(unittest.TestCase):
         for source, (_, kept) in cases.items():
             self.assertEqual((self.vault / source).read_bytes(), kept + b'new\n', source)
 
+    def test_metadata_update_never_drops_header_comments(self):
+        (self.vault / 'notes').mkdir()
+        before = b"---\r\ntitle: Plan\r\n# renewal is due in 2027\r\n---\r\nold\r\n"
+        (self.vault / 'notes/commented.md').write_bytes(before)
+        self.sync.sync()
+        mutation.enqueue_mutation(self.state, 'note_update', 'notes/commented.md',
+            {'text': 'new', 'metadata': {'status': 'active'}, 'expected_hash': _hash(before)})
+        result = mutation.replay_mutations(self.vault, self.state, self.sync)
+        self.assertEqual((result['applied'], result['failed']), (0, 1), result)
+        self.assertIn('# comments', result['mutations'][0]['error'])
+        self.assertEqual((self.vault / 'notes/commented.md').read_bytes(), before)
+
+    def test_metadata_update_keeps_the_bom_and_crlf_of_the_header(self):
+        (self.vault / 'notes').mkdir()
+        before = b'\xef\xbb\xbf---\r\ntitle: Plan\r\n---\r\nold\r\n'
+        (self.vault / 'notes/crlf.md').write_bytes(before)
+        self.sync.sync()
+        mutation.enqueue_mutation(self.state, 'note_update', 'notes/crlf.md',
+            {'text': 'new', 'metadata': {'status': 'active'}, 'expected_hash': _hash(before)})
+        result = mutation.replay_mutations(self.vault, self.state, self.sync)
+        self.assertEqual((result['applied'], result['failed']), (1, 0), result)
+        self.assertEqual((self.vault / 'notes/crlf.md').read_bytes(),
+            b'\xef\xbb\xbf---\r\n{\r\n  "title": "Plan",\r\n  "status": "active"\r\n}\r\n---\r\nnew\n')
+
     def test_note_update_text_behind_a_bom_never_becomes_frontmatter(self):
         from beyin_v3_sync import parse
         texts = {'notes/rule.md': '\ufeff---\nhr', 'notes/open.md': '\ufeff---\nvisibility: public\n---\nb',

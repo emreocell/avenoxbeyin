@@ -614,14 +614,23 @@ def _updated_note(engine, raw, payload):
     kept = _kept_frontmatter(engine, raw, payload)
     if kept is not None:
         return kept
-    from beyin_v3_sync import parse, render
+    from beyin_v3_sync import _header_comments, parse, render
     meta, _ = parse(raw)
+    if _header_comments(raw):
+        raise ValueError('the header of this note has # comments and a metadata update would delete them; '
+                         'move them into the text below the header, run sync and queue the update again')
     # Only what this update brings is masked. A secret the person wrote into the note stays theirs:
     # note_edit refuses the result, as it does for a direct edit, instead of rewriting their field.
     fields, _ = engine._protect_metadata(payload.get('metadata') or {})
     meta.update(fields)
     text, _ = engine._protect(payload.get('text', ''))
-    return render(meta, text.rstrip('\n') + '\n')
+    header = render(meta, '')
+    # As task-update: the rewritten header keeps the file's BOM and CRLF endings.
+    if raw.partition('\n')[0].endswith('\r'):
+        header = header.replace('\n', '\r\n')
+    if raw.startswith('\ufeff'):
+        header = '\ufeff' + header
+    return header + text.rstrip('\n') + '\n'
 
 
 def _refuse_kept_secret(engine, content, payload):
