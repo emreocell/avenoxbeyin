@@ -254,7 +254,16 @@ def _finite_float(text):
 # NaN, Infinity and 1e999 stay the text the note holds, at any depth: JSON output could not hold
 # them as numbers. One decoder for every value; json.loads would build a new one per call.
 _FINITE_NUMBERS = {'parse_constant': str, 'parse_float': _finite_float}
-_JSON_VALUE = json.JSONDecoder(**_FINITE_NUMBERS)
+
+
+def _yaml_float(text):
+    """A YAML decimal that would be written back differently (`3.10`, `2.50`) stays text: a task
+    update or homepage write renders the whole header, and must not turn version 3.10 into 3.1."""
+    value = _finite_float(text)
+    return text if isinstance(value, float) and 'e' not in text.lower() and repr(value) != text else value
+
+
+_JSON_VALUE = json.JSONDecoder(parse_constant=str, parse_float=_yaml_float)
 
 
 def _json_value(text):
