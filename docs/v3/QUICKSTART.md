@@ -44,7 +44,7 @@ python3 beyin.py recap --human
 python3 beyin.py recap --human --days 7
 ```
 
-`--human` bugünü veya seçtiğin sayıda yerel günü gösterir. Gizli kaynakların özeti gösterilmez. [Makbuz gizliliği](MIGRATION.md#özel-notlara-dayanan-makbuzlar)
+`--human` bugünü veya seçtiğin sayıda yerel günü gösterir; o günlerin oturum kartlarındaki `**Karar:**` satırlarını da listeler. Gizli kaynakların özeti gösterilmez. [Makbuz gizliliği](MIGRATION.md#özel-notlara-dayanan-makbuzlar)
 
 ### Bir receipt'i unutturmak
 

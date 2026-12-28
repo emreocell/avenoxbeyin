@@ -395,6 +395,22 @@ class DailySummaryTest(InstalledVault):
         for hidden in ('Bu örnek satır görünmemeli', 'Kapalı konu görünmemeli', 'Kapalı eski görev'):
             self.assertNotIn(hidden, text)
 
+    def test_the_decisions_of_the_period_are_listed(self):
+        today, old = f'{self.now:%Y-%m-%d}', f'{self.now - timedelta(days=9):%Y-%m-%d}'
+        self.seed(COMPANION + '/Last-Session.md', f'# Last Session\n\n## {today} 10:00\n**Karar:** Vana 06:30 açılacak\n'
+                  '- **Karar:**\n  - Domates sulanacak\n  - Biber beklesin\n**Açık:** hortum\n')
+        self.seed(COMPANION + '/Kararlar.md', f'# Kararlar\n\n## {today} 10:00\n**Karar:** Vana 06:30 açılacak\n\n'
+                  f'## {today} 08:00\n**Karar:** Gübre pazartesi\n\n## {old} 08:00\n**Karar:** Eski düzen sürsün\n')
+        done = self.section(self.human(), DONE)
+        self.assertEqual(done[done.index('Alınan kararlar:'):].split('\n')[1:4],
+                         ['- Vana 06:30 açılacak.', '- Domates sulanacak; Biber beklesin.', '- Gübre pazartesi.'])
+        self.assertNotIn('Eski düzen', done)
+        self.assertIn('Eski düzen', self.human('--days', '10'))
+        for name in ('Last-Session.md', 'Kararlar.md'):
+            path = self.vault / COMPANION / name
+            self.seed(f'{COMPANION}/{name}', '---\nvisibility: private\n---\n' + path.read_text(encoding='utf-8'))
+        self.assertNotIn('Alınan kararlar', self.human('--days', '10'))
+
     def test_the_map_moc_writes_into_a_task_folder_is_no_open_task(self):
         for folder in ('tasks', 'Görevler'):
             self.task(folder + ' kira', 'updated: 2026-12-20', folder=folder)

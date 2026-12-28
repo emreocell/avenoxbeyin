@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import suppress
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import takewhile
 import json
 import os
@@ -211,41 +211,69 @@ def _below_label(lines: list[str], index: int) -> list[str]:
     return [] if any(other.match(text) for other in (ITEM, CARD_FIELD, RULE, _NOT_A_STEP)) else [text]
 
 
-def _collect_thread_nexts(vault: Path, state: Path | None) -> tuple[list[dict], bool]:
-    """Prefer Next, then the first open item. Keep every item carried over by compact."""
+def _companion_text(vault: Path, state: Path | None, file: str) -> tuple[str | None, bool]:
+    """The visible text of one companion note, and whether it could not be checked."""
     try:
-        from beyin_v3_triage import _scan_allowed, _scan_exclusion_keys, _thread_topics, _threads_source
-        from beyin_v3_compact import OPEN_HEADING, OPEN_WORDS, _placeholder
+        from beyin_v3_triage import _scan_allowed, _scan_exclusion_keys, _threads_source
         from beyin_v3_sync import parse
     except Exception:
-        return [], True
+        return None, True
 
     try:
-        source, reason = _threads_source(vault, state)
+        source, reason = _threads_source(vault, state, file)
         if reason or source is None:
-            return [], reason != 'off'
+            return None, reason != 'off'
         try:
             source.stat()
         except FileNotFoundError:
-            return [], False
+            return None, False
         if not _safe_regular_file(source, vault, max_bytes=MAX_THREADS_BYTES):
-            return [], True
+            return None, True
         read_errors = []
         excluded, root_excluded = _scan_exclusion_keys(vault, state)
         if not _scan_allowed(source, vault, excluded, onerror=read_errors.append, root_excluded=root_excluded):
-            return [], bool(read_errors)
+            return None, bool(read_errors)
         text = unicodedata.normalize('NFC', source.read_text(encoding='utf-8').lstrip('\ufeff'))
-        # Re-check full frontmatter so private/untrusted Threads.md never leaks.
+        # Re-check full frontmatter so a private or untrusted note never leaks.
         try:
             meta, _ = parse(text)
         except Exception:
-            return [], True
+            return None, True
         if isinstance(meta, dict):
             from beyin_v3 import _untrusted, effective_visibility
             if effective_visibility(meta) not in ('public', 'internal') or _untrusted(meta):
-                return [], False
+                return None, False
     except (OSError, ValueError, UnicodeError):
+        return None, True
+    return text, False
+
+
+def _collect_decisions(vault: Path, state: Path | None, first: date, last: date) -> tuple[list[str], bool]:
+    """Decision lines of the period's session cards, live or already moved to the ledger."""
+    from beyin_v3_compact import DECISION, DECISIONS, decisions, stamp
+    found, unavailable = {}, False
+    for file in ('Last-Session.md', DECISIONS):
+        text, unread = _companion_text(vault, state, file)
+        unavailable = unavailable or unread
+        for heading, block in decisions(text or '', range(len(text or '')), checkpoint_cards=file != DECISIONS):
+            day = stamp(heading or '', heading=True)
+            if day and first.isoformat() <= day[0] <= last.isoformat():
+                said = plain_text(re.sub(r'\s*\n\s*(?:[-*+][ \t]+)?', '; ', DECISION.sub('', block, 1)).strip(' ;'))
+                if said:
+                    found.setdefault((day[0], _turkish_key(said)), said)
+    return [said for _, said in sorted(found.items(), key=lambda row: row[0][0], reverse=True)], unavailable
+
+
+def _collect_thread_nexts(vault: Path, state: Path | None) -> tuple[list[dict], bool]:
+    """Prefer Next, then the first open item. Keep every item carried over by compact."""
+    try:
+        from beyin_v3_triage import _thread_topics
+        from beyin_v3_compact import OPEN_HEADING, OPEN_WORDS, _placeholder
+    except Exception:
         return [], True
+    text, unavailable = _companion_text(vault, state, 'Threads.md')
+    if text is None:
+        return [], unavailable
 
     open_line = (
         r'(?i)[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:A[çÇc][ıiI]k|Open)(?:[ \t]+(?:' + OPEN_WORDS + r')){0,2}'
@@ -510,6 +538,7 @@ def collect_daily_summary(
 
     sessions = _group_receipt_sessions(receipt_result)
     thread_nexts, threads_unavailable = _collect_thread_nexts(vault, state)
+    decided, decisions_unavailable = _collect_decisions(vault, state, local_today - timedelta(days=int(days) - 1), local_today)
     open_tasks, overdue_tasks, tasks_unavailable = _collect_tasks(store, db, local_today, allowed)
     inbox = _collect_inbox(vault, state, now_ts, allowed)
     unreadable_notes = _collect_unreadable_notes(sync_result, allowed)
@@ -526,6 +555,8 @@ def collect_daily_summary(
         'truncated_receipts': bool(receipt_result.get('truncated', False)),
         'undated_omitted': int(receipt_result.get('undated_omitted', 0)),
         'missing_source_omitted': int(receipt_result.get('missing_source_omitted', 0)),
+        'decisions': decided,
+        'decisions_unavailable': decisions_unavailable,
         'threads_unavailable': threads_unavailable,
         'tasks_unavailable': tasks_unavailable,
         'limits_unavailable': limits_unavailable,
@@ -611,6 +642,11 @@ def _done_section(summary: dict) -> list[str]:
         lines.append(f"Tarihi okunamayan {summary['undated_omitted']} eski kayıt bu özete dahil edilmedi.")
     if summary['missing_source_omitted']:
         lines.append(f"Dosyası artık bulunmayan {summary['missing_source_omitted']} eski kayıt bu listede yer almadı.")
+    if summary['decisions']:
+        lines += ['', 'Alınan kararlar:', *_listed(summary['decisions'], lambda said: _ensure_period('- ' + said),
+                                                  '- Ayrıca {} karar daha var.')]
+    if summary['decisions_unavailable']:
+        lines.append('Alınan kararlar kontrol edilemedi.')
     return lines
 
 
