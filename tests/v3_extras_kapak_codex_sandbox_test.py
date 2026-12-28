@@ -307,7 +307,8 @@ class StopTest(CodexBase):
     def start(self, path, *argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pids=list, **env):
         """Start `uret.py PATH ...` in its own session; the cleanup kills it and every agent in pids()."""
         environ = inherited_env(PYTHONDONTWRITEBYTECODE="1", FAKE_CODEX_STATE=str(self.state), **env)
-        for name in ("KAPAK_CODEX_BIN", "KAPAK_CODEX_MODEL", "KAPAK_AGY_BIN", "KAPAK_AGY_MODEL"):
+        # PYTHONUNBUFFERED: with it the first line, not a progress line, would fail on a closed pipe.
+        for name in ("KAPAK_CODEX_BIN", "KAPAK_CODEX_MODEL", "KAPAK_AGY_BIN", "KAPAK_AGY_MODEL", "PYTHONUNBUFFERED"):
             environ.pop(name, None)
         proc = subprocess.Popen([sys.executable, "-c", DEFAULT_STOP_SIGNALS, sys.executable, str(PACK / "uret.py"),
                                  path, "--out", str(self.out), *argv], stdin=subprocess.DEVNULL,
